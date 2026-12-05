@@ -2,6 +2,14 @@
 
 All notable changes to `laravel-matomo-ai-bot-tracking` will be documented in this file
 
+## Unreleased
+
+- Added configurable `sync`, `queue`, and `defer` tracking delivery modes.
+- Added optional queue connection and queue name settings.
+- Capture tracking data before scheduling and preserve the original request time for queued delivery.
+- Report queued delivery failures to allow Laravel's worker retry policy to apply.
+- Require Laravel 11.24+ for the namespaced `Illuminate\Support\defer()` helper.
+
 ## 0.2.2 - 2026-11-04
 
 - Updated User Agents
