@@ -29,13 +29,14 @@ The request to Matomo contains these fields:
 - `ua`
 - `source`
 
-The middleware does not send `cip` or `cdt`. This means it does not override the
-visitor IP or request time in Matomo.
+The middleware does not send `cip`. In `sync` and `defer` mode it also omits
+`cdt`, so Matomo uses the time it receives the tracking request. Queue mode
+includes `cdt` with the original request time to account for queue delays.
 
 ## Requirements
 
 - PHP 8.2 or newer
-- Laravel 11, 12, or 13
+- Laravel 11.24+, 12, or 13
 - Matomo with bot tracking support
 
 Matomo bot tracking needs support for the `recMode` tracking parameter.
@@ -61,6 +62,9 @@ The package reads its settings from Laravel's `services` config. Add this to
     'tracking_url' => env('MATOMO_TRACKING_URL'),
     'site_id' => env('MATOMO_SITE_ID'),
     'source' => env('MATOMO_AI_BOT_TRACKING_SOURCE', 'laravel'),
+    'mode' => env('MATOMO_AI_BOT_TRACKING_MODE', 'sync'),
+    'queue_connection' => env('MATOMO_AI_BOT_TRACKING_QUEUE_CONNECTION'),
+    'queue' => env('MATOMO_AI_BOT_TRACKING_QUEUE'),
 ],
 ```
 
@@ -71,10 +75,65 @@ MATOMO_AI_BOT_TRACKING_ENABLED=true
 MATOMO_TRACKING_URL=https://matomo.example.com
 MATOMO_SITE_ID=1
 MATOMO_AI_BOT_TRACKING_SOURCE=laravel
+MATOMO_AI_BOT_TRACKING_MODE=sync
 ```
 
 `MATOMO_TRACKING_URL` is the base URL of your Matomo installation. Do not add
 `/matomo.php` here. The middleware adds it for you.
+
+### Delivery Mode
+
+Choose how tracking requests are sent with `services.matomo.mode`:
+
+| Mode | Behavior | Requirements |
+| --- | --- | --- |
+| `sync` | Sends tracking before returning the response. This is the default when `mode` is omitted. | No worker required. Matomo latency delays the response. |
+| `queue` | Pushes a `TrackAIBotRequest` job to Laravel's queue. | A queue connection and a running queue worker. |
+| `defer` | Uses Laravel's `defer()->always()` to send tracking after the response, including 4xx and 5xx responses. | The `InvokeDeferredCallbacks` middleware. No queue worker required. |
+
+For example, to defer tracking without a queue:
+
+```dotenv
+MATOMO_AI_BOT_TRACKING_MODE=defer
+```
+
+With PHP-FPM, deferred tracking runs after the response has been sent to the
+client. The PHP worker remains occupied until tracking finishes; `defer` does
+not run tracking in a separate process. Actual response flushing depends on the
+server runtime. Laravel's modern application setup registers
+`Illuminate\Foundation\Http\Middleware\InvokeDeferredCallbacks` globally by
+default. Applications using an older `app/Http/Kernel.php` must register this
+middleware in their global `$middleware` stack to use `defer` mode.
+
+For background delivery through a queue, configure a connection such as Redis
+or the database driver and run a worker:
+
+```dotenv
+MATOMO_AI_BOT_TRACKING_MODE=queue
+MATOMO_AI_BOT_TRACKING_QUEUE_CONNECTION=redis
+MATOMO_AI_BOT_TRACKING_QUEUE=matomo
+```
+
+```bash
+php artisan queue:work redis --queue=matomo --tries=3
+```
+
+If the connection or queue settings are omitted, Laravel uses its configured
+default connection and that connection's default queue. A connection using the
+`sync` driver still executes the job immediately and does not provide background
+delivery. Queued HTTP and connection failures are logged and thrown so the
+worker's retry and failed-job settings apply.
+
+The tracking payload, processing duration, endpoint and logging context are
+captured before scheduling delivery. Queue jobs contain scalar data rather than
+the original Laravel request or response. Queue mode additionally sends `cdt`
+with the original request time in UTC, so queue delays do not shift the recorded
+time. Matomo requires authentication for timestamps older than 24 hours; this
+package does not send `token_auth`, so process these jobs within 24 hours.
+
+An invalid delivery mode is reported and logged; tracking is skipped and the
+original response is returned. After changing environment settings, refresh
+Laravel's config cache and restart long-running queue workers as appropriate.
 
 ## Middleware Usage
 
@@ -112,14 +171,16 @@ protected $middlewareGroups = [
 ## Behavior
 
 When an AI bot request matches the rules above, the middleware waits until Laravel
-has created the response. Then it sends a form POST request to:
+has created the response and captures its tracking data. Depending on the delivery
+mode, it sends immediately, defers sending, or queues a job to send a form POST to:
 
 ```text
 {MATOMO_TRACKING_URL}/matomo.php
 ```
 
-If Matomo tracking fails, the user response is still returned as normal. The
-error is reported through Laravel and logged with useful request details.
+If tracking or scheduling fails, the user response is still returned as normal.
+The error is reported through Laravel and logged with useful request details.
+Queue workers can retry failed deliveries according to their configuration.
 
 ## Testing
 

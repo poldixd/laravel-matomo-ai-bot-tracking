@@ -3,13 +3,16 @@
 namespace poldixd\MatomoAIBotTracking\Middleware;
 
 use Closure;
-use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Contracts\Bus\Dispatcher;
 use Illuminate\Http\Client\Factory as HttpFactory;
-use Illuminate\Http\Client\RequestException;
-use Illuminate\Http\Client\Response as HttpResponse;
 use Illuminate\Http\Request;
+use InvalidArgumentException;
+use poldixd\MatomoAIBotTracking\Jobs\TrackAIBotRequest;
+use poldixd\MatomoAIBotTracking\MatomoTracker;
 use Symfony\Component\HttpFoundation\Response;
 use Throwable;
+
+use function Illuminate\Support\defer;
 
 class MatomoAIBotTracking
 {
@@ -240,22 +243,35 @@ class MatomoAIBotTracking
         }
 
         try {
-            $matomoResponse = $this->http
-                ->asForm()
-                ->timeout(2)
-                ->connectTimeout(2)
-                ->acceptJson()
-                ->post($this->trackingUrl(), $this->payload(
-                    request: $request,
-                    response: $response,
-                    startedAt: $startedAt,
-                ));
+            $mode = config('services.matomo.mode', 'sync');
+            $trackingUrl = $this->trackingUrl();
+            $payload = $this->payload($request, $response, $startedAt);
+            $context = $this->trackingContext($request, $response);
+            $tracker = new MatomoTracker($this->http);
 
-            if ($matomoResponse->failed()) {
-                $this->reportFailedTrackingResponse($request, $response, $matomoResponse);
+            switch ($mode) {
+                case 'sync':
+                    $tracker->send($trackingUrl, $payload, $context);
+                    break;
+
+                case 'queue':
+                    // Preserve the request time even when the worker sends it later.
+                    $payload['cdt'] = gmdate('Y-m-d H:i:s', (int) $startedAt);
+
+                    $job = (new TrackAIBotRequest($trackingUrl, $payload, $context))
+                        ->onConnection(config('services.matomo.queue_connection'))
+                        ->onQueue(config('services.matomo.queue'));
+
+                    app(Dispatcher::class)->dispatch($job);
+                    break;
+
+                case 'defer':
+                    defer(static fn () => $tracker->send($trackingUrl, $payload, $context))->always();
+                    break;
+
+                default:
+                    throw new InvalidArgumentException('Matomo tracking mode must be sync, queue, or defer.');
             }
-        } catch (ConnectionException $exception) {
-            $this->reportTrackingFailure($request, $response, $exception);
         } catch (Throwable $exception) {
             $this->reportTrackingFailure($request, $response, $exception);
         }
@@ -314,21 +330,9 @@ class MatomoAIBotTracking
         return rtrim((string) config('services.matomo.tracking_url'), '/').'/matomo.php';
     }
 
-    protected function reportFailedTrackingResponse(Request $request, Response $response, HttpResponse $matomoResponse): void
+    protected function trackingContext(Request $request, Response $response): array
     {
-        $this->reportTrackingFailure($request, $response, new RequestException($matomoResponse), [
-            'matomo_response_status' => $matomoResponse->status(),
-            'matomo_response_body' => substr($matomoResponse->body(), 0, 1000),
-        ]);
-    }
-
-    protected function reportTrackingFailure(Request $request, Response $response, Throwable $exception, array $context = []): void
-    {
-        report($exception);
-
-        logger()->warning('Matomo AI bot tracking failed.', array_merge([
-            'exception' => $exception::class,
-            'message' => $exception->getMessage(),
+        return [
             'request_method' => $request->method(),
             'request_url' => $request->fullUrl(),
             'user_agent' => $request->userAgent(),
@@ -336,7 +340,15 @@ class MatomoAIBotTracking
             'response_status' => $response->getStatusCode(),
             'matomo_tracking_url' => config('services.matomo.tracking_url'),
             'matomo_site_id' => config('services.matomo.site_id'),
-        ], $context));
+        ];
+    }
+
+    protected function reportTrackingFailure(Request $request, Response $response, Throwable $exception, array $context = []): void
+    {
+        (new MatomoTracker($this->http))->reportFailure(
+            $exception,
+            array_merge($this->trackingContext($request, $response), $context),
+        );
     }
 
     protected function isAiBot(string $userAgent): bool
