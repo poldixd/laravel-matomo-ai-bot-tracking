@@ -2,7 +2,7 @@
 
 All notable changes to `laravel-matomo-ai-bot-tracking` will be documented in this file
 
-## Unreleased
+## 0.3.0 - 2026-12-06
 
 - Added configurable `sync`, `queue`, and `defer` tracking delivery modes.
 - Added optional queue connection and queue name settings.
