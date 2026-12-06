@@ -10,6 +10,10 @@ All notable changes to `laravel-matomo-ai-bot-tracking` will be documented in th
 - Report queued delivery failures to allow Laravel's worker retry policy to apply.
 - Require Laravel 11.24+ for the namespaced `Illuminate\Support\defer()` helper.
 
+## 0.2.3 - 2026-12-06
+
+- Updated User Agents
+
 ## 0.2.2 - 2026-11-04
 
 - Updated User Agents
