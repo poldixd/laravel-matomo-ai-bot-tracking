@@ -2,7 +2,7 @@
 
 All notable changes to `laravel-matomo-ai-bot-tracking` will be documented in this file
 
-## Unreleased
+## 0.4.0 - 2026-12-17
 
 - Added a publishable `config/matomo-ai-bot-tracking.php` file. Existing `services.matomo` settings remain available as fallbacks.
 - Made the HTTP connection and request timeouts configurable with a shared default of 2 seconds per attempt.
