@@ -53,37 +53,39 @@ Laravel will auto-discover the service provider.
 
 ## Configuration
 
-The package reads its settings from Laravel's `services` config. Add this to
-`config/services.php`:
+The package loads its [default configuration](config/matomo-ai-bot-tracking.php)
+automatically. To customize it, publish the file to `config/matomo-ai-bot-tracking.php`:
 
-```php
-'matomo' => [
-    'enabled' => env('MATOMO_AI_BOT_TRACKING_ENABLED', false),
-    'tracking_url' => env('MATOMO_TRACKING_URL'),
-    'site_id' => env('MATOMO_SITE_ID'),
-    'source' => env('MATOMO_AI_BOT_TRACKING_SOURCE', 'laravel'),
-    'mode' => env('MATOMO_AI_BOT_TRACKING_MODE', 'sync'),
-    'queue_connection' => env('MATOMO_AI_BOT_TRACKING_QUEUE_CONNECTION'),
-    'queue' => env('MATOMO_AI_BOT_TRACKING_QUEUE'),
-],
+```bash
+php artisan vendor:publish --tag=matomo-ai-bot-tracking-config
 ```
 
-Then add the values to your `.env` file:
+Existing installations can keep their `services.matomo` settings. At startup,
+the package uses them for keys missing from the application’s package config.
+Before publishing, copy any custom values from `config/services.php` to your
+`.env` file or transfer them to the published file, which takes precedence.
+
+Add the values to your `.env` file:
 
 ```dotenv
 MATOMO_AI_BOT_TRACKING_ENABLED=true
 MATOMO_TRACKING_URL=https://matomo.example.com
 MATOMO_SITE_ID=1
 MATOMO_AI_BOT_TRACKING_SOURCE=laravel
+MATOMO_AI_BOT_TRACKING_TIMEOUT=2
 MATOMO_AI_BOT_TRACKING_MODE=sync
 ```
 
 `MATOMO_TRACKING_URL` is the base URL of your Matomo installation. Do not add
 `/matomo.php` here. The middleware adds it for you.
 
+`MATOMO_AI_BOT_TRACKING_TIMEOUT` sets both the connection timeout and the total
+HTTP request timeout in seconds for each attempt in all delivery modes.
+Omitted or non-positive values default to 2 seconds.
+
 ### Delivery Mode
 
-Choose how tracking requests are sent with `services.matomo.mode`:
+Choose how tracking requests are sent with `matomo-ai-bot-tracking.mode`:
 
 | Mode | Behavior | Requirements |
 | --- | --- | --- |
@@ -112,17 +114,24 @@ or the database driver and run a worker:
 MATOMO_AI_BOT_TRACKING_MODE=queue
 MATOMO_AI_BOT_TRACKING_QUEUE_CONNECTION=redis
 MATOMO_AI_BOT_TRACKING_QUEUE=matomo
+MATOMO_AI_BOT_TRACKING_TRIES=3
+MATOMO_AI_BOT_TRACKING_BACKOFF=5,10
 ```
 
 ```bash
-php artisan queue:work redis --queue=matomo --tries=3
+php artisan queue:work redis --queue=matomo
 ```
 
 If the connection or queue settings are omitted, Laravel uses its configured
 default connection and that connection's default queue. A connection using the
 `sync` driver still executes the job immediately and does not provide background
-delivery. Queued HTTP and connection failures are logged and thrown so the
-worker's retry and failed-job settings apply.
+delivery.
+
+`MATOMO_AI_BOT_TRACKING_TRIES` sets the total number of attempts, including
+the first. Set it to 1 to disable retries. `MATOMO_AI_BOT_TRACKING_BACKOFF`
+accepts a comma-separated list of delays in seconds. By default, the worker
+makes up to three attempts, waiting five seconds before the second and ten
+before the third. Laravel reuses the last delay for any additional retries.
 
 The tracking payload, processing duration, endpoint and logging context are
 captured before scheduling delivery. Queue jobs contain scalar data rather than
@@ -180,7 +189,6 @@ mode, it sends immediately, defers sending, or queues a job to send a form POST 
 
 If tracking or scheduling fails, the user response is still returned as normal.
 The error is reported through Laravel and logged with useful request details.
-Queue workers can retry failed deliveries according to their configuration.
 
 ## Testing
 

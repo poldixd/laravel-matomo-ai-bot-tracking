@@ -234,7 +234,7 @@ class MatomoAIBotTracking
         /** @var Response $response */
         $response = $next($request);
 
-        if (! config('services.matomo.enabled')) {
+        if (! config('matomo-ai-bot-tracking.enabled')) {
             return $response;
         }
 
@@ -243,7 +243,7 @@ class MatomoAIBotTracking
         }
 
         try {
-            $mode = config('services.matomo.mode', 'sync');
+            $mode = config('matomo-ai-bot-tracking.mode', 'sync');
             $trackingUrl = $this->trackingUrl();
             $payload = $this->payload($request, $response, $startedAt);
             $context = $this->trackingContext($request, $response);
@@ -259,8 +259,8 @@ class MatomoAIBotTracking
                     $payload['cdt'] = gmdate('Y-m-d H:i:s', (int) $startedAt);
 
                     $job = (new TrackAIBotRequest($trackingUrl, $payload, $context))
-                        ->onConnection(config('services.matomo.queue_connection'))
-                        ->onQueue(config('services.matomo.queue'));
+                        ->onConnection(config('matomo-ai-bot-tracking.queue_connection'))
+                        ->onQueue(config('matomo-ai-bot-tracking.queue'));
 
                     app(Dispatcher::class)->dispatch($job);
                     break;
@@ -313,7 +313,7 @@ class MatomoAIBotTracking
         $serverTimeMs = (int) round((microtime(true) - $startedAt) * 1000);
 
         return [
-            'idsite' => config('services.matomo.site_id'),
+            'idsite' => config('matomo-ai-bot-tracking.site_id'),
             'rec' => 1,
             'recMode' => 1,
             'url' => $fullUrl,
@@ -321,13 +321,13 @@ class MatomoAIBotTracking
             'bw_bytes' => strlen($response->getContent() ?: ''),
             'pf_srv' => max($serverTimeMs, 0),
             'ua' => $userAgent,
-            'source' => config('services.matomo.source', 'laravel'),
+            'source' => config('matomo-ai-bot-tracking.source', 'laravel'),
         ];
     }
 
     protected function trackingUrl(): string
     {
-        return rtrim((string) config('services.matomo.tracking_url'), '/').'/matomo.php';
+        return rtrim((string) config('matomo-ai-bot-tracking.tracking_url'), '/').'/matomo.php';
     }
 
     protected function trackingContext(Request $request, Response $response): array
@@ -338,8 +338,8 @@ class MatomoAIBotTracking
             'user_agent' => $request->userAgent(),
             'ip' => $request->ip(),
             'response_status' => $response->getStatusCode(),
-            'matomo_tracking_url' => config('services.matomo.tracking_url'),
-            'matomo_site_id' => config('services.matomo.site_id'),
+            'matomo_tracking_url' => config('matomo-ai-bot-tracking.tracking_url'),
+            'matomo_site_id' => config('matomo-ai-bot-tracking.site_id'),
         ];
     }
 

@@ -2,6 +2,12 @@
 
 All notable changes to `laravel-matomo-ai-bot-tracking` will be documented in this file
 
+## Unreleased
+
+- Added a publishable `config/matomo-ai-bot-tracking.php` file. Existing `services.matomo` settings remain available as fallbacks.
+- Made the HTTP connection and request timeouts configurable with a shared default of 2 seconds per attempt.
+- Added configurable attempts and backoff for `TrackAIBotRequest`. By default, the job makes up to 3 attempts with delays of 5 and 10 seconds before retries.
+
 ## 0.3.0 - 2026-12-06
 
 - Added configurable `sync`, `queue`, and `defer` tracking delivery modes.

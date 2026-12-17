@@ -15,10 +15,15 @@ class MatomoTracker
     public function send(string $trackingUrl, array $payload, array $context, bool $throwOnFailure = false): void
     {
         try {
+            $timeout = (float) config('matomo-ai-bot-tracking.timeout', 2);
+            if ($timeout <= 0) {
+                $timeout = 2;
+            }
+
             $this->http
                 ->asForm()
-                ->timeout(2)
-                ->connectTimeout(2)
+                ->timeout($timeout)
+                ->connectTimeout($timeout)
                 ->acceptJson()
                 ->post($trackingUrl, $payload)
                 ->throw();

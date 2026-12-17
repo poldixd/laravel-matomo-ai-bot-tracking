@@ -19,7 +19,7 @@ use Symfony\Component\HttpFoundation\Response;
 
 beforeEach(function () {
     Http::preventStrayRequests();
-    Config::set('services.matomo', [
+    Config::set('matomo-ai-bot-tracking', [
         'enabled' => true,
         'tracking_url' => 'https://matomo.example.test',
         'site_id' => 42,
@@ -35,10 +35,29 @@ function trackingDeliveryRequest(string $userAgent = 'ChatGPT-User/1.0'): Reques
     return $request;
 }
 
+it('applies the Matomo timeout to both the connection and the request', function (?string $configured, float $expected) {
+    if ($configured !== null) {
+        Config::set('matomo-ai-bot-tracking.timeout', $configured);
+    }
+
+    $options = [];
+    Http::fake(function ($request, $requestOptions) use (&$options) {
+        $options = $requestOptions;
+
+        return Http::response();
+    });
+
+    (new MatomoAIBotTracking(app(Factory::class)))
+        ->handle(trackingDeliveryRequest(), fn () => new Response('Hello'));
+
+    expect($options['timeout'])->toEqual($expected)
+        ->and($options['connect_timeout'])->toEqual($expected);
+})->with([[null, 2], ['4.5', 4.5], ['0', 2]]);
+
 it('sends explicitly synchronous tracking before returning the original response', function () {
     Http::fake();
     Queue::fake();
-    Config::set('services.matomo.mode', 'sync');
+    Config::set('matomo-ai-bot-tracking.mode', 'sync');
     $original = new Response('Hello');
 
     $response = (new MatomoAIBotTracking(app(Factory::class)))
@@ -54,9 +73,9 @@ it('sends explicitly synchronous tracking before returning the original response
 it('queues tracking on the default or configured connection and queue', function (?string $connection, ?string $queue) {
     Http::fake();
     Queue::fake();
-    Config::set('services.matomo.mode', 'queue');
-    Config::set('services.matomo.queue_connection', $connection);
-    Config::set('services.matomo.queue', $queue);
+    Config::set('matomo-ai-bot-tracking.mode', 'queue');
+    Config::set('matomo-ai-bot-tracking.queue_connection', $connection);
+    Config::set('matomo-ai-bot-tracking.queue', $queue);
     $original = new Response('Hello', 404);
 
     $response = (new MatomoAIBotTracking(app(Factory::class)))
@@ -77,10 +96,11 @@ it('queues tracking on the default or configured connection and queue', function
     expect(app(DeferredCallbackCollection::class))->toHaveCount(0);
 })->with([[null, null], ['redis', 'matomo']]);
 
-it('delivers a serialized database queue job using the original tracking snapshot', function () {
+it('delivers a serialized database queue job using the original tracking snapshot', function (array $settings, int $tries, string $backoff) {
     Http::fake();
-    Config::set('services.matomo.mode', 'queue');
-    Config::set('services.matomo.queue', 'matomo');
+    Config::set($settings);
+    Config::set('matomo-ai-bot-tracking.mode', 'queue');
+    Config::set('matomo-ai-bot-tracking.queue', 'matomo');
     Config::set('queue.default', 'matomo-test');
     Config::set('queue.connections.matomo-test', [
         'driver' => 'database',
@@ -111,12 +131,14 @@ it('delivers a serialized database queue job using the original tracking snapsho
 
     $job = Queue::connection()->pop('matomo');
     expect($job)->not->toBeNull();
+    expect($job->maxTries())->toBe($tries)
+        ->and($job->backoff())->toBe($backoff);
     $snapshot = unserialize($job->payload()['data']['command']);
 
     // Neither later config changes nor mutations of the HTTP objects may change the job.
-    Config::set('services.matomo.tracking_url', 'https://changed.example.test');
-    Config::set('services.matomo.site_id', 999);
-    Config::set('services.matomo.source', 'changed');
+    Config::set('matomo-ai-bot-tracking.tracking_url', 'https://changed.example.test');
+    Config::set('matomo-ai-bot-tracking.site_id', 999);
+    Config::set('matomo-ai-bot-tracking.source', 'changed');
     $request->headers->set('User-Agent', 'changed');
     $response->setContent('changed')->setStatusCode(200);
     $job->fire();
@@ -130,12 +152,18 @@ it('delivers a serialized database queue job using the original tracking snapsho
         && $sent['http_status'] === 404
         && $sent['bw_bytes'] === 5);
     expect(Queue::connection()->pop('matomo'))->toBeNull();
-});
+})->with([
+    'default retries' => [[], 3, '5,10'],
+    'custom retries' => [[
+        'matomo-ai-bot-tracking.tries' => 4,
+        'matomo-ai-bot-tracking.backoff' => [2, 8, 20],
+    ], 4, '2,8,20'],
+]);
 
 it('defers a tracking snapshot until termination including error responses', function (int $status) {
     Http::fake();
     Queue::fake();
-    Config::set('services.matomo.mode', 'defer');
+    Config::set('matomo-ai-bot-tracking.mode', 'defer');
     $request = trackingDeliveryRequest();
     $original = new Response('Hello', $status);
     $response = (new MatomoAIBotTracking(app(Factory::class)))
@@ -146,8 +174,8 @@ it('defers a tracking snapshot until termination including error responses', fun
     Queue::assertNothingPushed();
     expect(app(DeferredCallbackCollection::class))->toHaveCount(1);
 
-    Config::set('services.matomo.tracking_url', 'https://changed.example.test');
-    Config::set('services.matomo.site_id', 999);
+    Config::set('matomo-ai-bot-tracking.tracking_url', 'https://changed.example.test');
+    Config::set('matomo-ai-bot-tracking.site_id', 999);
     $request->headers->set('User-Agent', 'changed');
     $original->setContent('changed');
     (new InvokeDeferredCallbacks)->terminate($request, $response);
@@ -164,7 +192,7 @@ it('defers a tracking snapshot until termination including error responses', fun
 it('logs deferred delivery failures without losing the response', function () {
     Http::fake(fn () => throw new ConnectionException('Matomo unavailable'));
     Log::spy();
-    Config::set('services.matomo.mode', 'defer');
+    Config::set('matomo-ai-bot-tracking.mode', 'defer');
     $request = trackingDeliveryRequest();
     $original = new Response('Hello');
     $response = (new MatomoAIBotTracking(app(Factory::class)))
@@ -188,7 +216,7 @@ it('propagates failed queued deliveries so the worker can retry them', function 
 
     Log::spy();
     Queue::fake();
-    Config::set('services.matomo.mode', 'queue');
+    Config::set('matomo-ai-bot-tracking.mode', 'queue');
     (new MatomoAIBotTracking(app(Factory::class)))
         ->handle(trackingDeliveryRequest(), fn () => new Response('Hello'));
     $job = Queue::pushed(TrackAIBotRequest::class)->first();
@@ -201,7 +229,7 @@ it('propagates failed queued deliveries so the worker can retry them', function 
 it('preserves the response if pushing the queue job fails', function () {
     Http::fake();
     Log::spy();
-    Config::set('services.matomo.mode', 'queue');
+    Config::set('matomo-ai-bot-tracking.mode', 'queue');
     $this->mock(Dispatcher::class)
         ->shouldReceive('dispatch')->once()->andThrow(new RuntimeException('Queue unavailable'));
     $original = new Response('Hello');
@@ -220,8 +248,8 @@ it('preserves the response if pushing the queue job fails', function () {
 it('does not schedule excluded requests in any delivery mode', function (string $mode, bool $enabled) {
     Http::fake();
     Queue::fake();
-    Config::set('services.matomo.mode', $mode);
-    Config::set('services.matomo.enabled', $enabled);
+    Config::set('matomo-ai-bot-tracking.mode', $mode);
+    Config::set('matomo-ai-bot-tracking.enabled', $enabled);
     $request = trackingDeliveryRequest($enabled ? 'Mozilla/5.0' : 'ChatGPT-User/1.0');
 
     (new MatomoAIBotTracking(app(Factory::class)))->handle($request, fn () => new Response('Hello'));
@@ -235,7 +263,7 @@ it('reports an invalid mode and preserves the response', function () {
     Http::fake();
     Queue::fake();
     Log::spy();
-    Config::set('services.matomo.mode', 'invalid');
+    Config::set('matomo-ai-bot-tracking.mode', 'invalid');
     $original = new Response('Hello');
 
     $response = (new MatomoAIBotTracking(app(Factory::class)))

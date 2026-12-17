@@ -10,7 +10,7 @@ use Symfony\Component\HttpFoundation\Response;
 
 it('does not track requests without user agent', function () {
     Http::fake();
-    Config::set('services.matomo.enabled', true);
+    Config::set('matomo-ai-bot-tracking.enabled', true);
 
     $request = Request::create('/test', 'GET');
     $middleware = new MatomoAIBotTracking(app(Factory::class));
@@ -24,7 +24,7 @@ it('does not track requests without user agent', function () {
 
 it('does not track non-GET requests', function () {
     Http::fake();
-    Config::set('services.matomo.enabled', true);
+    Config::set('matomo-ai-bot-tracking.enabled', true);
 
     $request = Request::create('/test', 'POST');
     $request->headers->set('User-Agent', 'Mozilla/5.0 (compatible; GPTBot/1.0; +https://openai.com/gptbot)');
@@ -39,7 +39,7 @@ it('does not track non-GET requests', function () {
 
 it('does not track HEAD requests', function () {
     Http::fake();
-    Config::set('services.matomo.enabled', true);
+    Config::set('matomo-ai-bot-tracking.enabled', true);
 
     $request = Request::create('/test', 'HEAD');
     $request->headers->set('User-Agent', 'Mozilla/5.0 (compatible; GPTBot/1.0; +https://openai.com/gptbot)');
@@ -54,7 +54,7 @@ it('does not track HEAD requests', function () {
 
 it('does not track non-AI bots', function () {
     Http::fake();
-    Config::set('services.matomo.enabled', true);
+    Config::set('matomo-ai-bot-tracking.enabled', true);
 
     $request = Request::create('/test', 'GET');
     $request->headers->set('User-Agent', 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)');
@@ -69,9 +69,9 @@ it('does not track non-AI bots', function () {
 
 it('tracks AI bots like GPTBot', function () {
     Http::fake();
-    Config::set('services.matomo.enabled', true);
-    Config::set('services.matomo.tracking_url', 'https://example.com');
-    Config::set('services.matomo.site_id', 1);
+    Config::set('matomo-ai-bot-tracking.enabled', true);
+    Config::set('matomo-ai-bot-tracking.tracking_url', 'https://example.com');
+    Config::set('matomo-ai-bot-tracking.site_id', 1);
 
     $request = Request::create('/test', 'GET');
     $request->headers->set('User-Agent', 'Mozilla/5.0 (compatible; GPTBot/1.0; +https://openai.com/gptbot)');
@@ -89,9 +89,9 @@ it('tracks AI bots like GPTBot', function () {
 
 it('tracks AI bots like ClaudeBot', function () {
     Http::fake();
-    Config::set('services.matomo.enabled', true);
-    Config::set('services.matomo.tracking_url', 'https://example.com');
-    Config::set('services.matomo.site_id', 1);
+    Config::set('matomo-ai-bot-tracking.enabled', true);
+    Config::set('matomo-ai-bot-tracking.tracking_url', 'https://example.com');
+    Config::set('matomo-ai-bot-tracking.site_id', 1);
 
     $request = Request::create('/test', 'GET');
     $request->headers->set('User-Agent', 'ClaudeBot/1.0');
@@ -109,9 +109,9 @@ it('tracks AI bots like ClaudeBot', function () {
 
 it('normalizes the matomo tracking url', function () {
     Http::fake();
-    Config::set('services.matomo.enabled', true);
-    Config::set('services.matomo.tracking_url', 'https://example.com/');
-    Config::set('services.matomo.site_id', 1);
+    Config::set('matomo-ai-bot-tracking.enabled', true);
+    Config::set('matomo-ai-bot-tracking.tracking_url', 'https://example.com/');
+    Config::set('matomo-ai-bot-tracking.site_id', 1);
 
     $request = Request::create('/test', 'GET');
     $request->headers->set('User-Agent', 'ClaudeBot/1.0');
@@ -131,9 +131,9 @@ it('reports failed matomo responses with context', function () {
         'https://example.com/matomo.php' => Http::response('Invalid site id', 400),
     ]);
     Log::spy();
-    Config::set('services.matomo.enabled', true);
-    Config::set('services.matomo.tracking_url', 'https://example.com');
-    Config::set('services.matomo.site_id', 1);
+    Config::set('matomo-ai-bot-tracking.enabled', true);
+    Config::set('matomo-ai-bot-tracking.tracking_url', 'https://example.com');
+    Config::set('matomo-ai-bot-tracking.site_id', 1);
 
     $request = Request::create('/test', 'GET');
     $request->headers->set('User-Agent', 'ClaudeBot/1.0');
@@ -154,7 +154,7 @@ it('reports failed matomo responses with context', function () {
 
 it('does not track when matomo is disabled', function () {
     Http::fake();
-    Config::set('services.matomo.enabled', false);
+    Config::set('matomo-ai-bot-tracking.enabled', false);
 
     $request = Request::create('/test', 'GET');
     $request->headers->set('User-Agent', 'Mozilla/5.0 (compatible; GPTBot/1.0; +https://openai.com/gptbot)');
@@ -169,7 +169,7 @@ it('does not track when matomo is disabled', function () {
 
 it('does not track JSON requests', function () {
     Http::fake();
-    Config::set('services.matomo.enabled', true);
+    Config::set('matomo-ai-bot-tracking.enabled', true);
 
     $request = Request::create('/test', 'GET');
     $request->headers->set('User-Agent', 'Mozilla/5.0 (compatible; GPTBot/1.0; +https://openai.com/gptbot)');
@@ -185,7 +185,7 @@ it('does not track JSON requests', function () {
 
 it('does not track livewire requests', function () {
     Http::fake();
-    Config::set('services.matomo.enabled', true);
+    Config::set('matomo-ai-bot-tracking.enabled', true);
 
     $request = Request::create('/livewire/test', 'GET');
     $request->headers->set('User-Agent', 'Mozilla/5.0 (compatible; GPTBot/1.0; +https://openai.com/gptbot)');
